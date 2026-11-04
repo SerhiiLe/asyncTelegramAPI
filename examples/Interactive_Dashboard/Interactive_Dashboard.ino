@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #if defined(ESP8266)
     #include <ESP8266WiFi.h>
-#elif defined(ESP32)
+#elif defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     #include <WiFi.h>
 #endif
 #include <AsyncTelegramAPI.h>

@@ -11,7 +11,7 @@
     #include <WiFiClientSecure.h>
     #include <WiFiClientSecureBearSSL.h>
     using TelegramClient = BearSSL::WiFiClientSecure;
-#elif defined(ESP32)
+#elif defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     #include <WiFi.h>
     #include <WiFiClientSecure.h>
     #include <freertos/FreeRTOS.h>
@@ -64,7 +64,7 @@ public:
 
     // Конструктор бота. На ESP32 параметр useTask=true запускает автомат в отдельной фоновой задаче FreeRTOS
     AsyncTelegramAPI(bool useTask = false) : _client() {
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
         _useTask = useTask;
 #else
         (void)useTask;
@@ -81,7 +81,7 @@ public:
     }
 
     // --- Управление работой бота (start / stop) ---
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     // Запуск работы бота с сетью (и фоновой задачи FreeRTOS, если включен useTask)
     bool start(BaseType_t core = 1, uint32_t stackSize = 8192, UBaseType_t priority = 1) {
 #else
@@ -99,7 +99,7 @@ public:
         _pauseUntil = 0;
         _activeUntil = 0;
 
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
 
         if (_useTask) {
             if (_taskHandle != nullptr) return true; // Уже запущена
@@ -129,7 +129,7 @@ public:
     bool stop() {
         _started = false;
 
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
         if (_taskHandle != nullptr) {
             _running = false;
             if (xTaskGetCurrentTaskHandle() != _taskHandle) {
@@ -155,7 +155,7 @@ public:
 
     // Проверка, активна ли сейчас фоновая задача FreeRTOS
     bool isTaskRunning() const {
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
         return (_taskHandle != nullptr);
 #else
         return false;
@@ -164,7 +164,7 @@ public:
 
     // Включен ли режим фоновой задачи в объекте
     bool isTaskMode() const {
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
         return _useTask;
 #else
         return false;
@@ -477,7 +477,7 @@ public:
     // Главный неблокирующий конечный автомат (FSM)
     void tick() {
         if (!_started) return;
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
         if (_useTask && _taskHandle != nullptr) {
             if (xTaskGetCurrentTaskHandle() != _taskHandle) {
                 return; // Игнорировать внешний вызов из loop: автомат работает внутри задачи
@@ -579,7 +579,7 @@ private:
     std::queue<TxItem> _txQueue;
     const size_t MAX_TX_QUEUE = QUEUE_SIZE;
 
-#if defined(ESP32)
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     bool _useTask = false;
     volatile bool _running = false;
     TaskHandle_t _taskHandle = nullptr;
