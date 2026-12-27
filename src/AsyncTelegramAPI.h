@@ -686,7 +686,7 @@ private:
         String text;
         int64_t threadId;
         OnSentCallback onSent;
-        uint8_t retries = 0;
+        uint8_t retries;
     };
 
     static constexpr uint8_t MAX_TX_RETRIES = 2;
