@@ -5,6 +5,8 @@
 #define ARDUINOJSON_USE_LONG_LONG 1
 #include <ArduinoJson.h>
 #include <vector>
+#include <stdlib.h>
+#include <errno.h>
 
 struct TResult {
     int64_t chatId;
@@ -16,21 +18,91 @@ struct TResult {
 
 class TelegramCore {
 public:
-    // Поиск команды с учетом / или без
+    // Поиск команды в начале текста с учетом '/' или без (с проверкой границы слова)
     static bool is_command(const String& in, const String& command) {
-        int pos = in.indexOf(command);
-        return pos == 0 || pos == 1;
+        size_t cmdLen = command.length();
+        if (cmdLen == 0) return false;
+
+        const char* s = in.c_str();
+        size_t inLen = in.length();
+
+        if (s[0] == '/' && command[0] != '/') {
+            ++s;
+            --inLen;
+        }
+
+        if (inLen < cmdLen) return false;
+        if (memcmp(s, command.c_str(), cmdLen) != 0) return false;
+
+        char next = s[cmdLen];
+        return (next == '\0' || next == ' ' || next == '@' || next == '\t' || next == '\r' || next == '\n');
     }
 
-    // Проверка, есть ли чат в белом списке
+    // Безопасный парсинг одного 64-битного ID из диапазона [start, end)
+    static bool parseChatId(const char* start, const char* end, int64_t& outId) {
+        while (start < end && (*start == ' ' || *start == '\t' || *start == '\r' || *start == '\n')) {
+            ++start;
+        }
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) {
+            --end;
+        }
+        if (start >= end) return false;
+
+        const char* p = start;
+        if (*p == '-' || *p == '+') ++p;
+        if (p >= end) return false;
+        while (p < end) {
+            if (*p < '0' || *p > '9') return false;
+            ++p;
+        }
+
+        char buf[24];
+        size_t len = (size_t)(end - start);
+        if (len >= sizeof(buf)) return false;
+        memcpy(buf, start, len);
+        buf[len] = '\0';
+
+        char* endPtr = nullptr;
+        errno = 0;
+        long long val = strtoll(buf, &endPtr, 10);
+        if (errno == ERANGE || endPtr != buf + len || val == 0) {
+            return false;
+        }
+        outId = (int64_t)val;
+        return true;
+    }
+
+    // Проверка, есть ли чат в белом списке (точное совпадение 64-битного ID)
     static bool isWhitelisted(const int64_t& chatId, const String& whiteList) {
-        return (chatId && whiteList.length() > 0 && whiteList.indexOf(String(chatId)) >= 0);
+        if (chatId == 0 || whiteList.length() == 0) return false;
+        const char* p = whiteList.c_str();
+        while (*p) {
+            const char* comma = strchr(p, ',');
+            const char* end = comma ? comma : (p + strlen(p));
+            int64_t id = 0;
+            if (parseChatId(p, end, id) && id == chatId) {
+                return true;
+            }
+            if (!comma) break;
+            p = comma + 1;
+        }
+        return false;
     }
 
-    // Извлечение первого ID из списка
-    static int64_t extractFirstNumber(String whiteList) {
-        whiteList.trim();
-        return whiteList.toInt();
+    // Извлечение первого валидного 64-битного ID из списка
+    static int64_t extractFirstNumber(const String& whiteList) {
+        const char* p = whiteList.c_str();
+        while (*p) {
+            const char* comma = strchr(p, ',');
+            const char* end = comma ? comma : (p + strlen(p));
+            int64_t id = 0;
+            if (parseChatId(p, end, id)) {
+                return id;
+            }
+            if (!comma) break;
+            p = comma + 1;
+        }
+        return 0;
     }
 
     // Формирование JSON для getUpdates
@@ -48,6 +120,8 @@ public:
 
     // Формирование JSON для sendMessage (с поддержкой меню [MENU], HTML-тегов и топиков)
     static String buildSendMessagePayload(int64_t chatId, const char* message, int64_t threadId = 0) {
+        if (!message) message = "";
+
         JsonDocument doc;
         doc[F("chat_id")] = chatId;
 
@@ -55,49 +129,56 @@ public:
             doc[F("message_thread_id")] = threadId;
         }
 
-        // Автоопределение HTML-разметки: если в тексте найден закрывающий тег "</"
-        if (strstr_P(message, PSTR("</"))) {
+        const char* token = strstr_P(message, PSTR("[MENU]"));
+        const char* textEnd = token ? token : (message + strlen(message));
+
+        // Автоопределение HTML-разметки: ищем закрывающий тег "</" только в тексте (до [MENU])
+        const char* htmlClose = strstr_P(message, PSTR("</"));
+        if (htmlClose && htmlClose < textEnd) {
             doc[F("parse_mode")] = F("HTML");
         }
 
-        const char* token = strstr_P(message, PSTR("[MENU]"));
-
         if (token) {
-            char text[strlen(message) + 1];
-            strcpy(text, message);
-            char* source = text;
-
-            char* mtoken = strstr_P(source, PSTR("[MENU]"));
-            *mtoken = 0;
-            doc[F("text")] = source;
+            doc[F("text")] = JsonString(message, (size_t)(token - message));
 
             JsonObject reply_markup = doc[F("reply_markup")].to<JsonObject>();
-            source = mtoken + 6; // пропустить [MENU]
+            const char* p = token + 6; // пропустить [MENU]
 
-            if (*source) {
-                reply_markup[F("resize_keyboard")] = true;
-                reply_markup[F("persistent")] = true;
-                JsonArray reply_markup_keyboard = reply_markup[F("keyboard")].to<JsonArray>();
+            JsonArray keyboard;
+            JsonArray currentRow;
+            bool hasButtons = false;
 
-                const char* delim = "\n\t";
-                uint8_t row = 0, col = 0;
-                bool new_row = false;
-                char* ptoken = strpbrk(source, delim);
+            while (*p) {
+                const char* sep = strpbrk(p, "\n\t");
+                const char* end = sep ? sep : (p + strlen(p));
 
-                while (ptoken) {
-                    if (*ptoken == '\n') new_row = true;
-                    *ptoken = 0;
-                    reply_markup_keyboard[row][col][F("text")] = source;
-                    source = ptoken + 1;
-                    if (new_row) {
-                        col = 0; row++; new_row = false;
-                    } else {
-                        col++;
+                const char* btnStart = p;
+                const char* btnEnd = end;
+                while (btnStart < btnEnd && *btnStart == '\r') ++btnStart;
+                while (btnEnd > btnStart && btnEnd[-1] == '\r') --btnEnd;
+
+                if (btnEnd > btnStart) {
+                    if (!hasButtons) {
+                        reply_markup[F("resize_keyboard")] = true;
+                        reply_markup[F("persistent")] = true;
+                        keyboard = reply_markup[F("keyboard")].to<JsonArray>();
+                        hasButtons = true;
                     }
-                    ptoken = strpbrk(source, delim);
+                    if (!currentRow) {
+                        currentRow = keyboard.add<JsonArray>();
+                    }
+                    JsonObject btn = currentRow.add<JsonObject>();
+                    btn[F("text")] = JsonString(btnStart, (size_t)(btnEnd - btnStart));
                 }
-                reply_markup_keyboard[row][col][F("text")] = source;
-            } else {
+
+                if (!sep) break;
+                if (*sep == '\n') {
+                    currentRow = JsonArray();
+                }
+                p = sep + 1;
+            }
+
+            if (!hasButtons) {
                 reply_markup[F("remove_keyboard")] = true;
             }
         } else {
@@ -111,6 +192,8 @@ public:
 
     // Формирование JSON для editMessageText
     static String buildEditMessagePayload(int64_t chatId, int64_t messageId, const char* message) {
+        if (!message) message = "";
+
         JsonDocument doc;
         doc[F("chat_id")] = chatId;
         doc[F("message_id")] = messageId;

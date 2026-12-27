@@ -134,12 +134,9 @@ void setup() {
     if (CHAT_ID != 0) bot.setChatID(CHAT_ID);
     bot.attachCallback(handleMessage);
 
-    // Базовый режим: опрос раз в 90 сек, сокет закрывается
-    bot.setLongPoll(0);
-    bot.setInterval(90);
-
-    // При активности в чате включаем быстрый Long Polling (20 сек) на 3 минуты:
-    bot.setInteractiveWindow(180, 20);
+    // Интерактивное окно: в покое опрос раз в 90 сек (сокет закрывается),
+    // при активности в чате включается быстрый Long Polling (20 сек) на 3 минуты:
+    bot.setInteractiveWindow(180, 20, 90);
 
     // Запуск работы автомата бота
     bot.start();
@@ -223,7 +220,9 @@ void loop() {
 | `void setBotToken(const String& token)`<br>`void setBotToken(const char* token)` | Установка токена Telegram бота. |
 | `void setChatID(int64_t chatId)` | Установка ID чата по умолчанию (для методов отправки без явного указания чата). |
 | `void setThreadID(int64_t threadId)` | Установка ID топика/темы по умолчанию для супергрупп. |
-| `String whiteList` | Публичное поле: белый список разрешенных ID чатов через запятую (например: `"111617414, -100123456789"`). |
+| `String whiteList` | Публичное поле: белый список разрешенных ID чатов через запятую (например: `"111617414, -100123456789"`). На ESP32 (особенно в режиме задачи FreeRTOS `useTask = true`) вместо прямого доступа предпочтительнее использовать `setWhiteList()` / `getWhiteList()`. |
+| `void setWhiteList(const String& list)`<br>`void setWhiteList(const char* list)` | Потокобезопасная установка белого списка ID чатов. Предпочтительнее прямого присваивания `bot.whiteList` на ESP32 (в режиме `useTask = true`). |
+| `String getWhiteList() const` | Потокобезопасное получение текущего белого списка ID чатов. Предпочтительнее прямого чтения `bot.whiteList` на ESP32 (в режиме `useTask = true`). |
 | `bool strict` | Публичное поле: строгий режим доступа. Если `true`, бот отвечает **только** на сообщения от чата по умолчанию (`_chatId`) или из белого списка (`whiteList`). Если `false` (по умолчанию) — бот отвечает на любые входящие запросы. |
 | `void attachCallback(CallbackType cb)` | Привязка функции-обработчика входящих сообщений: `String callback(TResult& msg)`. То, что возвращает callback (если не пустая строка), автоматически отправляется ответом в тот же чат и тред. |
 

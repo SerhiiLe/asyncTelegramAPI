@@ -132,12 +132,9 @@ void setup() {
     if (CHAT_ID != 0) bot.setChatID(CHAT_ID);
     bot.attachCallback(handleMessage);
 
-    // Default standby: check every 90 seconds, socket is closed between polls
-    bot.setLongPoll(0);
-    bot.setInterval(90);
-
-    // On user activity, switch to fast Long Polling (20s) for 3 minutes:
-    bot.setInteractiveWindow(180, 20);
+    // Interactive window: check every 90 seconds in standby (socket closed),
+    // on user activity switch to fast Long Polling (20s) for 3 minutes:
+    bot.setInteractiveWindow(180, 20, 90);
 
     // Start bot FSM
     bot.start();
@@ -221,7 +218,9 @@ void loop() {
 | `void setBotToken(const String& token)`<br>`void setBotToken(const char* token)` | Set the Telegram Bot API token. |
 | `void setChatID(int64_t chatId)` | Set default chat ID (used when sending messages without explicitly specifying `chatId`). |
 | `void setThreadID(int64_t threadId)` | Set default forum topic / thread ID for supergroups. |
-| `String whiteList` | Public property: comma-separated list of allowed chat IDs (e.g. `"111617414, -100123456789"`). |
+| `String whiteList` | Public property: comma-separated list of allowed chat IDs (e.g. `"111617414, -100123456789"`). On ESP32 (especially in FreeRTOS task mode `useTask = true`), prefer `setWhiteList()` / `getWhiteList()` over direct field access. |
+| `void setWhiteList(const String& list)`<br>`void setWhiteList(const char* list)` | Thread-safe setter for the allowed chat IDs whitelist. Preferred over direct `bot.whiteList` assignment on ESP32 (in `useTask = true` mode). |
+| `String getWhiteList() const` | Thread-safe getter for the current whitelist of allowed chat IDs. Preferred over direct `bot.whiteList` access on ESP32 (in `useTask = true` mode). |
 | `bool strict` | Public property: access control mode. If `true`, the bot responds **only** to messages from default chat (`_chatId`) or IDs listed in `whiteList`. If `false` (default), the bot accepts messages from anyone. |
 | `void attachCallback(CallbackType cb)` | Attach message handler callback: `String callback(TResult& msg)`. Non-empty returned string is automatically sent as a reply to the same chat and topic. |
 

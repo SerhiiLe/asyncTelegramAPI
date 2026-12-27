@@ -49,12 +49,9 @@ void setup() {
     if (CHAT_ID != 0) bot.setChatID(CHAT_ID);
     bot.attachCallback(handleTelegram);
 
-    // Short polling каждые 60 секунд (сокет закрывается в покое)
-    bot.setLongPoll(0);
-    bot.setInterval(60);
-
-    // Интерактивное ускорение: при получении команды включается Long Polling 20 сек на 3 минуты
-    bot.setInteractiveWindow(180, 20);
+    // Интерактивное окно: в покое short polling раз в 60 сек (сокет закрывается),
+    // при получении команды включается Long Polling 20 сек на 3 минуты
+    bot.setInteractiveWindow(180, 20, 60);
 
     bot.start();
     Serial.println("Bot started!");
